@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>幸存者 Survivor - 最小可玩版</title>
+<style>
+  /* ========== 页面基础样式 ========== */
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #111;
+    font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    user-select: none;
+  }
+  #game {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* ========== 顶部 HUD（血条 + 计时 + 击杀数） ========== */
+  #hud {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    pointer-events: none; /* 不阻挡鼠标 */
+    color: #eee;
+    text-shadow: 0 1px 2px rgba(0,0,0,.8);
+  }
+  #hpBarOuter {
+    flex: 0 0 240px;
+    height: 18px;
+    border: 2px solid #fff;
+    border-radius: 9px;
+    background: rgba(0,0,0,.5);
+    overflow: hidden;
+  }
+  #hpBarInner {
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #e53935, #ff7043);
+    transition: width .15s linear;
+  }
+  .hudText {
+    font-size: 16px;
+    font-weight: bold;
+    white-space: nowrap;
+  }
+
+  /* ========== 游戏结束结算面板 ========== */
+  #gameOver {
+    position: fixed;
+    inset: 0;
+    display: none; /* 由 JS 控制显示 */
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,.65);
+  }
+  #gameOver .panel {
+    text-align: center;
+    color: #fff;
+    background: #1d1d2b;
+    border: 2px solid #555;
+    border-radius: 14px;
+    padding: 36px 56px;
+    box-shadow: 0 8px 40px rgba(0,0,0,.6);
+  }
+  #gameOver h1 {
+    margin: 0 0 18px;
+    color: #ff5252;
+    letter-spacing: 4px;
+  }
+  #gameOver p {
+    font-size: 18px;
+    margin: 8px 0;
+  }
+  #restartBtn {
+    margin-top: 22px;
+    padding: 10px 34px;
+    font-size: 18px;
+    font-weight: bold;
+    color: #fff;
+    background: #43a047;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  #restartBtn:hover { background: #4caf50; }
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<!-- 顶部 HUD -->
+<div id="hud">
+  <div id="hpBarOuter"><div id="hpBarInner"></div></div>
+  <span class="hudText" id="timeText">时间 0:00</span>
+  <span class="hudText" id="killText">击杀 0</span>
+</div>
+
+<!-- 游戏结束面板 -->
+<div id="gameOver">
+  <div class="panel">
+    <h1>游 戏 结 束</h1>
+    <p id="finalTime">存活时间：0:00</p>
+    <p id="finalKills">击杀数：0</p>
+    <button id="restartBtn">重新开始</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* =====================================================================
+ * 幸存者 Survivor —— 最小可玩版
+ *
+ * 代码结构（自上而下）：
+ *   1. CONFIG       —— 所有可调参数集中在这里，方便后续平衡性调整
+ *   2. 工具函数      —— 向量 / 随机数等通用小函数
+ *   3. 实体定义      —— Player / Enemy / Bullet 的创建函数（普通对象，便于扩展）
+ *   4. 武器系统      —— state.weapons 数组，每把武器有自己的冷却与开火逻辑，
+ *                      后续新增武器只需往数组里 push 一个新对象
+ *   5. 游戏状态      —— state 对象 + resetGame()，重开即重建状态
+ *   6. 输入处理      —— 键盘监听（WASD / 方向键）
+ *   7. 更新逻辑      —— update()：移动 / 生成 / 碰撞 / 难度曲线
+ *   8. 渲染逻辑      —— render()：相机跟随玩家，世界坐标 -> 屏幕坐标
+ *   9. 主循环        —— requestAnimationFrame 驱动，固定走 dt（秒）
+ * ===================================================================== */
+
+/* ---------------------------------------------------------------------
+ * 1. 配置参数
+ * ------------------------------------------------------------------- */
+const CONFIG = {
+  player: {
+    radius: 14,          // 玩家半径（px）
+    speed: 220,          // 移动速度（px/s）
+    maxHp: 100,          // 最大血量
+    color: '#4fc3f7',
+    hitCooldown: 0.5,    // 受击无敌时间（秒），避免一帧连续扣血
+    contactDamage: 10,   // 每次被怪物碰到扣的血
+  },
+  enemy: {
+    size: 22,            // 方块边长（px）
+    speed: 80,           // 追踪速度（px/s）
+    hp: 1,               // 当前一发子弹即死；留字段方便以后做高血量怪
+    color: '#ef5350',
+    spawnDistance: 60,   // 在屏幕边缘外多远处生成
+  },
+  bullet: {
+    radius: 5,
+    speed: 520,
+    damage: 1,
+    color: '#ffee58',
+    lifetime: 2,         // 子弹存活时间（秒），防止飞失的子弹堆积
+  },
+  spawn: {
+    startInterval: 1.2,  // 开局生成间隔（秒/只）
+    minInterval: 0.15,   // 生成间隔下限
+    rampTime: 120,       // 经过多少秒后生成间隔降到下限（线性递减）
+  },
+  weapon: {
+    fireInterval: 0.5,   // 基础武器射击间隔（秒）
+    range: 900,          // 索敌范围（px），超出范围不开火
+  },
+};
+
+/* ---------------------------------------------------------------------
+ * 2. 工具函数
+ * ------------------------------------------------------------------- */
+
+/** 区间随机数 */
+function rand(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+/** 两点距离的平方（比较距离时避免开方，省性能） */
+function distSq(ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  return dx * dx + dy * dy;
+}
+
+/** 把秒格式化成 m:ss */
+function formatTime(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return m + ':' + String(s).padStart(2, '0');
+}
+
+/* ---------------------------------------------------------------------
+ * 3. 实体创建函数
+ *    用普通对象 + 工厂函数，结构简单；后续如需继承体系可平滑迁移到 class
+ * ------------------------------------------------------------------- */
+
+function createPlayer() {
+  return {
+    x: 0, y: 0,                  // 世界坐标（玩家从原点出发）
+    radius: CONFIG.player.radius,
+    speed: CONFIG.player.speed,
+    hp: CONFIG.player.maxHp,
+    maxHp: CONFIG.player.maxHp,
+    hitTimer: 0,                 // 受击无敌剩余时间
+  };
+}
+
+/** 在屏幕（视野）边缘外随机一点生成怪物 */
+function createEnemyAtEdge() {
+  const halfW = canvas.width / 2 + CONFIG.enemy.spawnDistance;
+  const halfH = canvas.height / 2 + CONFIG.enemy.spawnDistance;
+  const p = state.player;
+
+  // 随机挑一条边：0 上 1 下 2 左 3 右（相对当前镜头）
+  let x, y;
+  switch (Math.floor(rand(0, 4))) {
+    case 0: x = p.x + rand(-halfW, halfW); y = p.y - halfH; break;
+    case 1: x = p.x + rand(-halfW, halfW); y = p.y + halfH; break;
+    case 2: x = p.x - halfW; y = p.y + rand(-halfH, halfH); break;
+    default: x = p.x + halfW; y = p.y + rand(-halfH, halfH); break;
+  }
+
+  return {
+    x, y,
+    size: CONFIG.enemy.size,
+    speed: CONFIG.enemy.speed,
+    hp: CONFIG.enemy.hp,
+    dead: false,
+  };
+}
+
+function createBullet(x, y, dirX, dirY) {
+  return {
+    x, y,
+    vx: dirX * CONFIG.bullet.speed,
+    vy: dirY * CONFIG.bullet.speed,
+    radius: CONFIG.bullet.radius,
+    damage: CONFIG.bullet.damage,
+    life: CONFIG.bullet.lifetime,
+    dead: false,
+  };
+}
+
+/* ---------------------------------------------------------------------
+ * 4. 武器系统
+ *    每把武器是 { cooldown, timer, fire(dt) } 形式的对象。
+ *    扩展新武器：写一个新的工厂函数并 push 进 state.weapons 即可。
+ * ------------------------------------------------------------------- */
+
+/** 基础武器：朝最近的怪物发射一颗子弹 */
+function createBasicGun() {
+  return {
+    name: 'basic-gun',
+    cooldown: CONFIG.weapon.fireInterval,
+    timer: 0,
+
+    update(dt) {
+      this.timer -= dt;
+      if (this.timer > 0) return;
+
+      const target = findNearestEnemy(state.player.x, state.player.y, CONFIG.weapon.range);
+      if (!target) return; // 范围内没怪就憋着，不重置冷却
+
+      // 朝目标方向发射
+      const dx = target.x - state.player.x;
+      const dy = target.y - state.player.y;
+      const len = Math.hypot(dx, dy) || 1;
+      state.bullets.push(createBullet(state.player.x, state.player.y, dx / len, dy / len));
+
+      this.timer = this.cooldown;
+    },
+  };
+}
+
+/** 找最近的存活怪物，maxRange 之外返回 null */
+function findNearestEnemy(x, y, maxRange) {
+  let nearest = null;
+  let bestSq = maxRange * maxRange;
+  for (const e of state.enemies) {
+    if (e.dead) continue;
+    const d = distSq(x, y, e.x, e.y);
+    if (d < bestSq) {
+      bestSq = d;
+      nearest = e;
+    }
+  }
+  return nearest;
+}
+
+/* ---------------------------------------------------------------------
+ * 5. 游戏状态
+ * ------------------------------------------------------------------- */
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// DOM 引用
+const hpBarInner = document.getElementById('hpBarInner');
+const timeText = document.getElementById('timeText');
+const killText = document.getElementById('killText');
+const gameOverEl = document.getElementById('gameOver');
+const finalTimeEl = document.getElementById('finalTime');
+const finalKillsEl = document.getElementById('finalKills');
+const restartBtn = document.getElementById('restartBtn');
+
+let state = null; // 全部运行时状态都挂在这里，重开时整体重建
+
+function resetGame() {
+  state = {
+    running: true,
+    elapsed: 0,          // 存活时间（秒）
+    kills: 0,
+    player: createPlayer(),
+    enemies: [],
+    bullets: [],
+    weapons: [createBasicGun()], // 武器列表，后续可叠加多把
+    spawnTimer: 0,       // 距下次生成怪物的剩余时间
+  };
+  gameOverEl.style.display = 'none';
+  updateHud();
+}
+
+function endGame() {
+  state.running = false;
+  finalTimeEl.textContent = '存活时间：' + formatTime(state.elapsed);
+  finalKillsEl.textContent = '击杀数：' + state.kills;
+  gameOverEl.style.display = 'flex';
+}
+
+/* ---------------------------------------------------------------------
+ * 6. 输入处理
+ * ------------------------------------------------------------------- */
+
+const keys = new Set(); // 当前按下的键（统一存小写 / 标准 key 名）
+
+window.addEventListener('keydown', (e) => {
+  keys.add(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+  // 防止方向键滚动页面
+  if (e.key.startsWith('Arrow')) e.preventDefault();
+});
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+});
+
+/** 读取当前输入方向，返回归一化向量 {x, y} */
+function getInputDir() {
+  let x = 0, y = 0;
+  if (keys.has('w') || keys.has('ArrowUp')) y -= 1;
+  if (keys.has('s') || keys.has('ArrowDown')) y += 1;
+  if (keys.has('a') || keys.has('ArrowLeft')) x -= 1;
+  if (keys.has('d') || keys.has('ArrowRight')) x += 1;
+  if (x !== 0 || y !== 0) {
+    const len = Math.hypot(x, y);
+    x /= len;
+    y /= len;
+  }
+  return { x, y };
+}
+
+restartBtn.addEventListener('click', resetGame);
+
+/* ---------------------------------------------------------------------
+ * 7. 更新逻辑
+ * ------------------------------------------------------------------- */
+
+function update(dt) {
+  const p = state.player;
+  state.elapsed += dt;
+
+  /* --- 玩家移动 --- */
+  const dir = getInputDir();
+  p.x += dir.x * p.speed * dt;
+  p.y += dir.y * p.speed * dt;
+  if (p.hitTimer > 0) p.hitTimer -= dt;
+
+  /* --- 怪物生成（间隔随时间线性缩短，难度递增） --- */
+  const t = Math.min(state.elapsed / CONFIG.spawn.rampTime, 1);
+  const interval = CONFIG.spawn.startInterval +
+    (CONFIG.spawn.minInterval - CONFIG.spawn.startInterval) * t;
+  state.spawnTimer -= dt;
+  while (state.spawnTimer <= 0) {
+    state.enemies.push(createEnemyAtEdge());
+    state.spawnTimer += interval;
+  }
+
+  /* --- 怪物追踪玩家 + 碰撞玩家 --- */
+  for (const e of state.enemies) {
+    const dx = p.x - e.x;
+    const dy = p.y - e.y;
+    const len = Math.hypot(dx, dy) || 1;
+    e.x += (dx / len) * e.speed * dt;
+    e.y += (dy / len) * e.speed * dt;
+
+    // 圆（玩家）vs 方块（怪物）的近似碰撞：用怪物外接圆判断，足够好用
+    const hitRange = p.radius + e.size * 0.5;
+    if (p.hitTimer <= 0 && distSq(p.x, p.y, e.x, e.y) < hitRange * hitRange) {
+      p.hp -= CONFIG.player.contactDamage;
+      p.hitTimer = CONFIG.player.hitCooldown;
+      if (p.hp <= 0) {
+        p.hp = 0;
+        endGame();
+        return; // 本帧到此为止
+      }
+    }
+  }
+
+  /* --- 武器开火 --- */
+  for (const w of state.weapons) w.update(dt);
+
+  /* --- 子弹飞行 + 命中怪物 --- */
+  for (const b of state.bullets) {
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.life -= dt;
+    if (b.life <= 0) { b.dead = true; continue; }
+
+    for (const e of state.enemies) {
+      if (e.dead) continue;
+      const hitRange = b.radius + e.size * 0.5;
+      if (distSq(b.x, b.y, e.x, e.y) < hitRange * hitRange) {
+        e.hp -= b.damage;
+        b.dead = true;
+        if (e.hp <= 0) {
+          e.dead = true;
+          state.kills++;
+        }
+        break; // 一颗子弹只打一个目标
+      }
+    }
+  }
+
+  /* --- 清理尸体与失效子弹 --- */
+  state.enemies = state.enemies.filter(e => !e.dead);
+  state.bullets = state.bullets.filter(b => !b.dead);
+
+  updateHud();
+}
+
+function updateHud() {
+  const p = state.player;
+  hpBarInner.style.width = (p.hp / p.maxHp * 100) + '%';
+  timeText.textContent = '时间 ' + formatTime(state.elapsed);
+  killText.textContent = '击杀 ' + state.kills;
+}
+
+/* ---------------------------------------------------------------------
+ * 8. 渲染逻辑
+ *    相机始终对准玩家：世界坐标 -> 屏幕坐标 = 世界坐标 - 相机左上角
+ * ------------------------------------------------------------------- */
+
+function render() {
+  const p = state.player;
+  const camX = p.x - canvas.width / 2;  // 相机左上角的世界坐标
+  const camY = p.y - canvas.height / 2;
+
+  // 背景
+  ctx.fillStyle = '#181820';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // 地面网格（提供移动参照物，让"画面在动"有体感）
+  drawGrid(camX, camY);
+
+  // 子弹
+  ctx.fillStyle = CONFIG.bullet.color;
+  for (const b of state.bullets) {
+    ctx.beginPath();
+    ctx.arc(b.x - camX, b.y - camY, b.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 怪物（红色方块）
+  ctx.fillStyle = CONFIG.enemy.color;
+  for (const e of state.enemies) {
+    ctx.fillRect(e.x - camX - e.size / 2, e.y - camY - e.size / 2, e.size, e.size);
+  }
+
+  // 玩家（受击无敌期间闪烁）
+  const blinking = p.hitTimer > 0 && Math.floor(p.hitTimer * 10) % 2 === 0;
+  ctx.fillStyle = blinking ? '#fff' : CONFIG.player.color;
+  ctx.beginPath();
+  ctx.arc(canvas.width / 2, canvas.height / 2, p.radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+/** 画无限延伸的地面网格 */
+function drawGrid(camX, camY) {
+  const grid = 80; // 网格间距
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  // 第一条可见网格线的屏幕位置 = 负的相机偏移对网格取模
+  for (let x = -(camX % grid); x < canvas.width; x += grid) {
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, canvas.height);
+  }
+  for (let y = -(camY % grid); y < canvas.height; y += grid) {
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+  }
+  ctx.stroke();
+}
+
+/* ---------------------------------------------------------------------
+ * 9. 主循环
+ * ------------------------------------------------------------------- */
+
+let lastTime = performance.now();
+
+function loop(now) {
+  // dt 上限 0.05s：切后台回来时避免一帧巨量位移
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  if (state.running) {
+    update(dt);
+  }
+  render(); // 游戏结束后仍渲染最后画面，作为结算背景
+
+  requestAnimationFrame(loop);
+}
+
+/* --- 画布自适应窗口大小 --- */
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+
+/* --- 启动 --- */
+resizeCanvas();
+resetGame();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
