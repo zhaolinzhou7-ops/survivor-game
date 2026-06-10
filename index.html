@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>幸存者 Survivor - 最小可玩版</title>
+<title>NEON SURVIVOR - 霓虹幸存者</title>
 <style>
   /* ========== 页面基础样式 ========== */
   html, body {
@@ -12,8 +12,8 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #111;
-    font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #07071a;
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
     user-select: none;
   }
   #game {
@@ -22,38 +22,98 @@
     height: 100%;
   }
 
-  /* ========== 顶部 HUD（血条 + 计时 + 击杀数） ========== */
+  /* ========== 顶部 HUD：半透明玻璃质感 + 霓虹发光 ========== */
   #hud {
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    padding: 10px 16px;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 22px;
+    padding: 10px 26px;
+    border-radius: 14px;
+    background: rgba(10, 12, 34, 0.55);
+    border: 1px solid rgba(0, 240, 255, 0.25);
+    box-shadow:
+      0 0 18px rgba(0, 240, 255, 0.12),
+      inset 0 0 24px rgba(0, 240, 255, 0.05);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     pointer-events: none; /* 不阻挡鼠标 */
-    color: #eee;
-    text-shadow: 0 1px 2px rgba(0,0,0,.8);
+  }
+
+  /* --- 血条 --- */
+  #hpWrap {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  #hpLabel {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    color: rgba(0, 240, 255, 0.75);
+    text-shadow: 0 0 8px rgba(0, 240, 255, 0.6);
   }
   #hpBarOuter {
-    flex: 0 0 240px;
-    height: 18px;
-    border: 2px solid #fff;
-    border-radius: 9px;
-    background: rgba(0,0,0,.5);
+    width: 230px;
+    height: 12px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.55);
+    border: 1px solid rgba(0, 240, 255, 0.35);
+    box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.8);
     overflow: hidden;
   }
   #hpBarInner {
     height: 100%;
     width: 100%;
-    background: linear-gradient(90deg, #e53935, #ff7043);
-    transition: width .15s linear;
+    border-radius: 6px;
+    background: linear-gradient(90deg, #00f0ff, #00ffa8, #aaff00);
+    box-shadow: 0 0 12px rgba(0, 255, 170, 0.8);
+    transition: width .18s ease-out;
   }
-  .hudText {
-    font-size: 16px;
-    font-weight: bold;
-    white-space: nowrap;
+  /* 低血量：变红并脉冲呼吸，提示危险 */
+  #hpBarInner.low {
+    background: linear-gradient(90deg, #ff2d78, #ff5252);
+    box-shadow: 0 0 14px rgba(255, 45, 120, 0.9);
+    animation: hpPulse 0.7s ease-in-out infinite;
+  }
+  @keyframes hpPulse {
+    0%, 100% { filter: brightness(1); }
+    50%      { filter: brightness(1.6); }
+  }
+
+  /* --- 时间 / 击杀 数字面板 --- */
+  .stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    min-width: 72px;
+  }
+  .stat .label {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    color: rgba(255, 255, 255, 0.45);
+  }
+  .stat .value {
+    font-family: "Consolas", "SF Mono", ui-monospace, monospace;
+    font-size: 21px;
+    font-weight: 700;
+    color: #eaf6ff;
+    text-shadow: 0 0 10px rgba(0, 240, 255, 0.7);
+    font-variant-numeric: tabular-nums;
+  }
+  #killValue {
+    color: #ffe9f2;
+    text-shadow: 0 0 10px rgba(255, 45, 120, 0.8);
+  }
+  .divider {
+    width: 1px;
+    height: 30px;
+    background: linear-gradient(180deg, transparent, rgba(0,240,255,.35), transparent);
   }
 
   /* ========== 游戏结束结算面板 ========== */
@@ -63,38 +123,78 @@
     display: none; /* 由 JS 控制显示 */
     align-items: center;
     justify-content: center;
-    background: rgba(0,0,0,.65);
+    background: radial-gradient(ellipse at center, rgba(20,5,40,.55), rgba(2,2,12,.85));
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
   }
+  #gameOver.show { display: flex; }
   #gameOver .panel {
     text-align: center;
     color: #fff;
-    background: #1d1d2b;
-    border: 2px solid #555;
-    border-radius: 14px;
-    padding: 36px 56px;
-    box-shadow: 0 8px 40px rgba(0,0,0,.6);
+    background: rgba(12, 10, 32, 0.85);
+    border: 1px solid rgba(255, 45, 120, 0.45);
+    border-radius: 18px;
+    padding: 42px 64px;
+    box-shadow:
+      0 0 40px rgba(255, 45, 120, 0.25),
+      0 0 120px rgba(120, 0, 255, 0.15),
+      inset 0 0 40px rgba(255, 45, 120, 0.05);
+    animation: panelIn .45s cubic-bezier(.2, 1.4, .4, 1) both;
+  }
+  @keyframes panelIn {
+    from { opacity: 0; transform: scale(.7) translateY(30px); }
+    to   { opacity: 1; transform: scale(1) translateY(0); }
   }
   #gameOver h1 {
-    margin: 0 0 18px;
-    color: #ff5252;
-    letter-spacing: 4px;
+    margin: 0 0 24px;
+    font-size: 38px;
+    letter-spacing: 10px;
+    color: #ff2d78;
+    text-shadow:
+      0 0 12px rgba(255, 45, 120, 0.9),
+      0 0 50px rgba(255, 45, 120, 0.5);
+    animation: titleFlicker 2.4s linear infinite;
+  }
+  @keyframes titleFlicker {
+    0%, 7%, 9%, 100% { opacity: 1; }
+    8%               { opacity: .55; }
+    42%, 44%         { opacity: 1; }
+    43%              { opacity: .7; }
   }
   #gameOver p {
-    font-size: 18px;
-    margin: 8px 0;
+    font-size: 17px;
+    letter-spacing: 2px;
+    margin: 10px 0;
+    color: rgba(230, 240, 255, 0.85);
+  }
+  #gameOver p b {
+    font-family: "Consolas", ui-monospace, monospace;
+    font-size: 22px;
+    color: #00f0ff;
+    text-shadow: 0 0 10px rgba(0, 240, 255, 0.8);
+    margin-left: 6px;
   }
   #restartBtn {
-    margin-top: 22px;
-    padding: 10px 34px;
-    font-size: 18px;
-    font-weight: bold;
-    color: #fff;
-    background: #43a047;
-    border: none;
-    border-radius: 8px;
+    margin-top: 28px;
+    padding: 12px 46px;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 4px;
+    color: #00f0ff;
+    background: rgba(0, 240, 255, 0.06);
+    border: 1px solid rgba(0, 240, 255, 0.6);
+    border-radius: 10px;
     cursor: pointer;
+    text-shadow: 0 0 8px rgba(0, 240, 255, 0.8);
+    box-shadow: 0 0 16px rgba(0, 240, 255, 0.2), inset 0 0 16px rgba(0, 240, 255, 0.06);
+    transition: all .2s ease;
   }
-  #restartBtn:hover { background: #4caf50; }
+  #restartBtn:hover {
+    background: rgba(0, 240, 255, 0.18);
+    box-shadow: 0 0 30px rgba(0, 240, 255, 0.5), inset 0 0 20px rgba(0, 240, 255, 0.15);
+    transform: translateY(-2px);
+  }
+  #restartBtn:active { transform: translateY(0); }
 </style>
 </head>
 <body>
@@ -103,17 +203,28 @@
 
 <!-- 顶部 HUD -->
 <div id="hud">
-  <div id="hpBarOuter"><div id="hpBarInner"></div></div>
-  <span class="hudText" id="timeText">时间 0:00</span>
-  <span class="hudText" id="killText">击杀 0</span>
+  <div id="hpWrap">
+    <span id="hpLabel">HP / 生命</span>
+    <div id="hpBarOuter"><div id="hpBarInner"></div></div>
+  </div>
+  <div class="divider"></div>
+  <div class="stat">
+    <span class="label">TIME</span>
+    <span class="value" id="timeText">0:00</span>
+  </div>
+  <div class="divider"></div>
+  <div class="stat">
+    <span class="label">KILLS</span>
+    <span class="value" id="killValue">0</span>
+  </div>
 </div>
 
 <!-- 游戏结束面板 -->
 <div id="gameOver">
   <div class="panel">
-    <h1>游 戏 结 束</h1>
-    <p id="finalTime">存活时间：0:00</p>
-    <p id="finalKills">击杀数：0</p>
+    <h1>GAME OVER</h1>
+    <p>存活时间<b id="finalTime">0:00</b></p>
+    <p>击杀数<b id="finalKills">0</b></p>
     <button id="restartBtn">重新开始</button>
   </div>
 </div>
@@ -122,19 +233,28 @@
 'use strict';
 
 /* =====================================================================
- * 幸存者 Survivor —— 最小可玩版
+ * NEON SURVIVOR —— 赛博朋克霓虹视觉版
+ *
+ * 玩法逻辑与最小可玩版完全一致，本次只升级视觉表现：
+ *   - 深空蓝紫渐变背景 + 双层视差星空 + 缓慢流动的霓虹网格
+ *   - 所有实体使用预渲染辉光贴图（离屏 Canvas + shadowBlur 烘焙，
+ *     运行时仅 drawImage，性能远优于每帧实时 shadowBlur）
+ *   - 粒子系统：击杀火花 / 冲击波光环 / 玩家拖尾 / 子弹尾迹，
+ *     总量有上限，统一用 'lighter' 叠加混合营造发光感
+ *   - 击杀屏幕震动、受击红色边缘闪光、实体出生缩放淡入、死亡爆散
  *
  * 代码结构（自上而下）：
- *   1. CONFIG       —— 所有可调参数集中在这里，方便后续平衡性调整
- *   2. 工具函数      —— 向量 / 随机数等通用小函数
- *   3. 实体定义      —— Player / Enemy / Bullet 的创建函数（普通对象，便于扩展）
- *   4. 武器系统      —— state.weapons 数组，每把武器有自己的冷却与开火逻辑，
- *                      后续新增武器只需往数组里 push 一个新对象
- *   5. 游戏状态      —— state 对象 + resetGame()，重开即重建状态
- *   6. 输入处理      —— 键盘监听（WASD / 方向键）
- *   7. 更新逻辑      —— update()：移动 / 生成 / 碰撞 / 难度曲线
- *   8. 渲染逻辑      —— render()：相机跟随玩家，世界坐标 -> 屏幕坐标
- *   9. 主循环        —— requestAnimationFrame 驱动，固定走 dt（秒）
+ *   1. CONFIG       —— 玩法参数（保持原结构）+ 新增 fx 视觉参数
+ *   2. 工具函数      —— 随机 / 距离 / 缓动函数
+ *   3. 辉光贴图烘焙  —— 离屏 Canvas 预渲染玩家 / 怪物 / 子弹贴图
+ *   4. 实体定义      —— Player / Enemy / Bullet 工厂函数
+ *   5. 武器系统      —— state.weapons 数组，可扩展
+ *   6. 粒子与特效    —— 粒子池 / 屏幕震动 / 受击闪光
+ *   7. 游戏状态      —— state 对象 + resetGame()
+ *   8. 输入处理      —— 键盘监听（WASD / 方向键）
+ *   9. 更新逻辑      —— update()：移动 / 生成 / 碰撞 / 难度曲线
+ *  10. 渲染逻辑      —— render()：背景 -> 实体 -> 粒子 -> 屏幕特效
+ *  11. 主循环        —— requestAnimationFrame
  * ===================================================================== */
 
 /* ---------------------------------------------------------------------
@@ -145,7 +265,7 @@ const CONFIG = {
     radius: 14,          // 玩家半径（px）
     speed: 220,          // 移动速度（px/s）
     maxHp: 100,          // 最大血量
-    color: '#4fc3f7',
+    color: '#00f0ff',    // 霓虹青
     hitCooldown: 0.5,    // 受击无敌时间（秒），避免一帧连续扣血
     contactDamage: 10,   // 每次被怪物碰到扣的血
   },
@@ -153,14 +273,14 @@ const CONFIG = {
     size: 22,            // 方块边长（px）
     speed: 80,           // 追踪速度（px/s）
     hp: 1,               // 当前一发子弹即死；留字段方便以后做高血量怪
-    color: '#ef5350',
+    color: '#ff2d78',    // 霓虹品红
     spawnDistance: 60,   // 在屏幕边缘外多远处生成
   },
   bullet: {
     radius: 5,
     speed: 520,
     damage: 1,
-    color: '#ffee58',
+    color: '#ffe66d',    // 霓虹暖黄
     lifetime: 2,         // 子弹存活时间（秒），防止飞失的子弹堆积
   },
   spawn: {
@@ -171,6 +291,27 @@ const CONFIG = {
   weapon: {
     fireInterval: 0.5,   // 基础武器射击间隔（秒）
     range: 900,          // 索敌范围（px），超出范围不开火
+  },
+
+  /* --- 视觉特效参数（本次新增，全部可调） --- */
+  fx: {
+    maxParticles: 500,       // 粒子总量上限，超出丢弃最旧的，保证性能
+    killSparks: 14,          // 每次击杀爆出的火花数
+    sparkSpeed: [60, 320],   // 火花初速范围（px/s）
+    sparkLife: [0.35, 0.8],  // 火花寿命范围（秒）
+    trailInterval: 0.03,     // 玩家移动时拖尾粒子的发射间隔（秒）
+    bulletTrailLen: 7,       // 子弹尾迹保留的历史点数
+    shakeKill: 3.5,          // 击杀震屏强度（px）
+    shakeHurt: 9,            // 受击震屏强度（px）
+    shakeDuration: 0.28,     // 震屏衰减时长（秒）
+    spawnEase: 0.35,         // 怪物出生缩放淡入时长（秒）
+    hurtFlash: 0.45,         // 受击红色边缘闪光时长（秒）
+    gridSize: 90,            // 霓虹网格间距
+    gridDrift: 12,           // 网格自身漂移速度（px/s），制造"流动"感
+    starCount: [70, 45],     // 两层星空的星星数量（远层 / 近层）
+    starParallax: [0.25, 0.5], // 两层星空的视差系数（越小越"远"）
+    // 击杀火花的霓虹配色池（随机取色）
+    sparkColors: ['#ff2d78', '#ff6ec7', '#ffe66d', '#00f0ff', '#b15dff'],
   },
 };
 
@@ -196,9 +337,108 @@ function formatTime(seconds) {
   return m + ':' + String(s).padStart(2, '0');
 }
 
+/* --- 缓动函数：所有出现 / 消失动画统一从这里取 --- */
+const ease = {
+  outQuad:  t => 1 - (1 - t) * (1 - t),
+  outCubic: t => 1 - Math.pow(1 - t, 3),
+  // 带轻微回弹的出现动画，用于怪物出生
+  outBack:  t => { const c = 1.7; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); },
+};
+
 /* ---------------------------------------------------------------------
- * 3. 实体创建函数
- *    用普通对象 + 工厂函数，结构简单；后续如需继承体系可平滑迁移到 class
+ * 3. 辉光贴图烘焙
+ *    shadowBlur 实时绘制非常昂贵，怪物多时会卡顿。
+ *    这里把每种实体的"发光体"预先画进离屏 Canvas，
+ *    运行时只做 drawImage（可缩放 / 旋转 / 调透明度），帧率稳定。
+ * ------------------------------------------------------------------- */
+
+/**
+ * 通用烘焙器：在 pad 留白的离屏画布中央执行 drawFn，并施加辉光
+ * @param {number} size  实体本体尺寸
+ * @param {number} glow  辉光半径（shadowBlur 值）
+ * @param {string} color 辉光颜色
+ * @param {Function} drawFn (ctx, cx, cy) => void  画本体形状
+ */
+function bakeGlowSprite(size, glow, color, drawFn) {
+  const pad = glow * 2;
+  const c = document.createElement('canvas');
+  c.width = c.height = size + pad * 2;
+  const g = c.getContext('2d');
+  g.shadowBlur = glow;
+  g.shadowColor = color;
+  // 画两遍叠加：第一遍出辉光，第二遍提亮本体
+  drawFn(g, c.width / 2, c.height / 2);
+  drawFn(g, c.width / 2, c.height / 2);
+  return c;
+}
+
+const SPRITES = {}; // 所有烘焙好的贴图
+
+function bakeAllSprites() {
+  const P = CONFIG.player, E = CONFIG.enemy, B = CONFIG.bullet;
+
+  // 玩家：青色发光圆 + 白色高光内核
+  SPRITES.player = bakeGlowSprite(P.radius * 2, 22, P.color, (g, cx, cy) => {
+    g.fillStyle = P.color;
+    g.beginPath();
+    g.arc(cx, cy, P.radius, 0, Math.PI * 2);
+    g.fill();
+    g.shadowBlur = 0;
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    g.beginPath();
+    g.arc(cx, cy, P.radius * 0.45, 0, Math.PI * 2);
+    g.fill();
+    g.shadowBlur = 22; // 还原给第二遍
+    g.shadowColor = P.color;
+  });
+
+  // 玩家受击帧：纯白闪烁版
+  SPRITES.playerHit = bakeGlowSprite(P.radius * 2, 26, '#ffffff', (g, cx, cy) => {
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(cx, cy, P.radius, 0, Math.PI * 2);
+    g.fill();
+  });
+
+  // 怪物：品红描边方块，内里半透明（霓虹灯管感）
+  SPRITES.enemy = bakeGlowSprite(E.size, 16, E.color, (g, cx, cy) => {
+    const h = E.size / 2;
+    g.fillStyle = 'rgba(255,45,120,0.35)';
+    g.fillRect(cx - h, cy - h, E.size, E.size);
+    g.lineWidth = 2.5;
+    g.strokeStyle = E.color;
+    g.strokeRect(cx - h, cy - h, E.size, E.size);
+  });
+
+  // 子弹：暖黄发光弹丸 + 白核
+  SPRITES.bullet = bakeGlowSprite(B.radius * 2, 14, B.color, (g, cx, cy) => {
+    g.fillStyle = B.color;
+    g.beginPath();
+    g.arc(cx, cy, B.radius, 0, Math.PI * 2);
+    g.fill();
+    g.shadowBlur = 0;
+    g.fillStyle = '#fff';
+    g.beginPath();
+    g.arc(cx, cy, B.radius * 0.5, 0, Math.PI * 2);
+    g.fill();
+    g.shadowBlur = 14;
+    g.shadowColor = B.color;
+  });
+}
+
+/** 以中心点 + 缩放 + 旋转 + 透明度绘制烘焙贴图 */
+function drawSprite(img, x, y, scale = 1, alpha = 1, rotation = 0) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  if (rotation) ctx.rotate(rotation);
+  const w = img.width * scale, h = img.height * scale;
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  ctx.restore();
+}
+
+/* ---------------------------------------------------------------------
+ * 4. 实体创建函数
  * ------------------------------------------------------------------- */
 
 function createPlayer() {
@@ -209,6 +449,7 @@ function createPlayer() {
     hp: CONFIG.player.maxHp,
     maxHp: CONFIG.player.maxHp,
     hitTimer: 0,                 // 受击无敌剩余时间
+    trailTimer: 0,               // 拖尾粒子发射计时
   };
 }
 
@@ -233,6 +474,9 @@ function createEnemyAtEdge() {
     speed: CONFIG.enemy.speed,
     hp: CONFIG.enemy.hp,
     dead: false,
+    age: 0,                        // 存活时间，用于出生缩放淡入动画
+    spin: rand(-1.2, 1.2),         // 自旋速度（弧度/s），纯视觉
+    rotation: rand(0, Math.PI * 2),
   };
 }
 
@@ -245,12 +489,13 @@ function createBullet(x, y, dirX, dirY) {
     damage: CONFIG.bullet.damage,
     life: CONFIG.bullet.lifetime,
     dead: false,
+    trail: [],                     // 历史位置点，画发光尾迹
   };
 }
 
 /* ---------------------------------------------------------------------
- * 4. 武器系统
- *    每把武器是 { cooldown, timer, fire(dt) } 形式的对象。
+ * 5. 武器系统
+ *    每把武器是 { cooldown, timer, update(dt) } 形式的对象。
  *    扩展新武器：写一个新的工厂函数并 push 进 state.weapons 即可。
  * ------------------------------------------------------------------- */
 
@@ -295,7 +540,86 @@ function findNearestEnemy(x, y, maxRange) {
 }
 
 /* ---------------------------------------------------------------------
- * 5. 游戏状态
+ * 6. 粒子与屏幕特效
+ * ------------------------------------------------------------------- */
+
+/**
+ * 粒子统一结构：
+ *   type: 'spark' 火花（受阻力减速，淡出缩小）
+ *         'ring'  冲击波光环（半径扩张，淡出）
+ *         'trail' 拖尾光点（原地淡出缩小）
+ */
+function emitParticle(p) {
+  const arr = state.particles;
+  if (arr.length >= CONFIG.fx.maxParticles) arr.shift(); // 超限丢最旧的
+  arr.push(p);
+}
+
+/** 击杀特效：彩色火花四溅 + 冲击波光环 + 屏幕震动 */
+function spawnKillFx(x, y) {
+  const fx = CONFIG.fx;
+  for (let i = 0; i < fx.killSparks; i++) {
+    const ang = rand(0, Math.PI * 2);
+    const spd = rand(fx.sparkSpeed[0], fx.sparkSpeed[1]);
+    const life = rand(fx.sparkLife[0], fx.sparkLife[1]);
+    emitParticle({
+      type: 'spark',
+      x, y,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+      life, maxLife: life,
+      size: rand(1.5, 3.5),
+      color: fx.sparkColors[Math.floor(rand(0, fx.sparkColors.length))],
+    });
+  }
+  // 冲击波光环（命中闪光反馈的主体）
+  emitParticle({
+    type: 'ring',
+    x, y,
+    life: 0.32, maxLife: 0.32,
+    size: 6,            // 起始半径
+    grow: 130,          // 扩张速度（px/s）
+    color: '#ffffff',
+  });
+  addShake(fx.shakeKill);
+}
+
+/** 玩家拖尾光点 */
+function spawnTrailDot(x, y) {
+  emitParticle({
+    type: 'trail',
+    x: x + rand(-3, 3), y: y + rand(-3, 3),
+    vx: 0, vy: 0,
+    life: 0.4, maxLife: 0.4,
+    size: rand(4, 7),
+    color: CONFIG.player.color,
+  });
+}
+
+function updateParticles(dt) {
+  const arr = state.particles;
+  for (const p of arr) {
+    p.life -= dt;
+    if (p.type === 'spark') {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.pow(0.04, dt); // 强阻力，火花迅速减速
+      p.vy *= Math.pow(0.04, dt);
+    } else if (p.type === 'ring') {
+      p.size += p.grow * dt;
+    }
+  }
+  state.particles = arr.filter(p => p.life > 0);
+}
+
+/** 屏幕震动：强度取最大值并重置计时，render 时随机偏移并平方衰减 */
+function addShake(power) {
+  state.shakePower = Math.max(state.shakePower, power);
+  state.shakeTime = CONFIG.fx.shakeDuration;
+}
+
+/* ---------------------------------------------------------------------
+ * 7. 游戏状态
  * ------------------------------------------------------------------- */
 
 const canvas = document.getElementById('game');
@@ -304,7 +628,7 @@ const ctx = canvas.getContext('2d');
 // DOM 引用
 const hpBarInner = document.getElementById('hpBarInner');
 const timeText = document.getElementById('timeText');
-const killText = document.getElementById('killText');
+const killValue = document.getElementById('killValue');
 const gameOverEl = document.getElementById('gameOver');
 const finalTimeEl = document.getElementById('finalTime');
 const finalKillsEl = document.getElementById('finalKills');
@@ -322,20 +646,25 @@ function resetGame() {
     bullets: [],
     weapons: [createBasicGun()], // 武器列表，后续可叠加多把
     spawnTimer: 0,       // 距下次生成怪物的剩余时间
+    // --- 视觉特效状态 ---
+    particles: [],
+    shakePower: 0,
+    shakeTime: 0,
+    hurtFlash: 0,        // 受击红色边缘闪光剩余时间
   };
-  gameOverEl.style.display = 'none';
+  gameOverEl.classList.remove('show');
   updateHud();
 }
 
 function endGame() {
   state.running = false;
-  finalTimeEl.textContent = '存活时间：' + formatTime(state.elapsed);
-  finalKillsEl.textContent = '击杀数：' + state.kills;
-  gameOverEl.style.display = 'flex';
+  finalTimeEl.textContent = formatTime(state.elapsed);
+  finalKillsEl.textContent = state.kills;
+  gameOverEl.classList.add('show');
 }
 
 /* ---------------------------------------------------------------------
- * 6. 输入处理
+ * 8. 输入处理
  * ------------------------------------------------------------------- */
 
 const keys = new Set(); // 当前按下的键（统一存小写 / 标准 key 名）
@@ -367,7 +696,7 @@ function getInputDir() {
 restartBtn.addEventListener('click', resetGame);
 
 /* ---------------------------------------------------------------------
- * 7. 更新逻辑
+ * 9. 更新逻辑（核心玩法与原版一致，仅插入特效触发点）
  * ------------------------------------------------------------------- */
 
 function update(dt) {
@@ -379,6 +708,15 @@ function update(dt) {
   p.x += dir.x * p.speed * dt;
   p.y += dir.y * p.speed * dt;
   if (p.hitTimer > 0) p.hitTimer -= dt;
+
+  // 移动时按固定间隔发射拖尾光点
+  if (dir.x !== 0 || dir.y !== 0) {
+    p.trailTimer -= dt;
+    if (p.trailTimer <= 0) {
+      spawnTrailDot(p.x, p.y);
+      p.trailTimer = CONFIG.fx.trailInterval;
+    }
+  }
 
   /* --- 怪物生成（间隔随时间线性缩短，难度递增） --- */
   const t = Math.min(state.elapsed / CONFIG.spawn.rampTime, 1);
@@ -392,6 +730,8 @@ function update(dt) {
 
   /* --- 怪物追踪玩家 + 碰撞玩家 --- */
   for (const e of state.enemies) {
+    e.age += dt;
+    e.rotation += e.spin * dt;
     const dx = p.x - e.x;
     const dy = p.y - e.y;
     const len = Math.hypot(dx, dy) || 1;
@@ -403,6 +743,9 @@ function update(dt) {
     if (p.hitTimer <= 0 && distSq(p.x, p.y, e.x, e.y) < hitRange * hitRange) {
       p.hp -= CONFIG.player.contactDamage;
       p.hitTimer = CONFIG.player.hitCooldown;
+      // 受击反馈：大幅震屏 + 红色边缘闪光
+      addShake(CONFIG.fx.shakeHurt);
+      state.hurtFlash = CONFIG.fx.hurtFlash;
       if (p.hp <= 0) {
         p.hp = 0;
         endGame();
@@ -416,6 +759,10 @@ function update(dt) {
 
   /* --- 子弹飞行 + 命中怪物 --- */
   for (const b of state.bullets) {
+    // 记录历史位置画尾迹（限制长度）
+    b.trail.push({ x: b.x, y: b.y });
+    if (b.trail.length > CONFIG.fx.bulletTrailLen) b.trail.shift();
+
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     b.life -= dt;
@@ -430,6 +777,7 @@ function update(dt) {
         if (e.hp <= 0) {
           e.dead = true;
           state.kills++;
+          spawnKillFx(e.x, e.y); // 击杀特效
         }
         break; // 一颗子弹只打一个目标
       }
@@ -440,78 +788,246 @@ function update(dt) {
   state.enemies = state.enemies.filter(e => !e.dead);
   state.bullets = state.bullets.filter(b => !b.dead);
 
+  /* --- 特效计时 --- */
+  updateParticles(dt);
+  if (state.shakeTime > 0) state.shakeTime -= dt;
+  else state.shakePower = 0;
+  if (state.hurtFlash > 0) state.hurtFlash -= dt;
+
   updateHud();
 }
 
 function updateHud() {
   const p = state.player;
-  hpBarInner.style.width = (p.hp / p.maxHp * 100) + '%';
-  timeText.textContent = '时间 ' + formatTime(state.elapsed);
-  killText.textContent = '击杀 ' + state.kills;
+  const ratio = p.hp / p.maxHp;
+  hpBarInner.style.width = (ratio * 100) + '%';
+  hpBarInner.classList.toggle('low', ratio <= 0.3); // 低血量警示
+  timeText.textContent = formatTime(state.elapsed);
+  killValue.textContent = state.kills;
 }
 
 /* ---------------------------------------------------------------------
- * 8. 渲染逻辑
- *    相机始终对准玩家：世界坐标 -> 屏幕坐标 = 世界坐标 - 相机左上角
+ * 10. 渲染逻辑
+ *     相机始终对准玩家：世界坐标 -> 屏幕坐标 = 世界坐标 - 相机左上角
+ *     绘制顺序：渐变背景 -> 星空 -> 流动网格 -> 拖尾/尾迹 -> 实体
+ *               -> 火花/光环 -> 暗角 -> 受击闪光
  * ------------------------------------------------------------------- */
+
+// 背景渐变 / 暗角在 resize 时预生成，避免每帧创建渐变对象
+let bgGradient = null;
+let vignetteGradient = null;
+// 星空两层，每层在 STAR_TILE 大小的瓦片内随机布点，用取模实现无限平铺
+const STAR_TILE = 1024;
+const starLayers = [];
+
+function buildBackground() {
+  // 深空蓝紫对角渐变
+  bgGradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+  bgGradient.addColorStop(0, '#0b0b24');
+  bgGradient.addColorStop(0.5, '#10082b');
+  bgGradient.addColorStop(1, '#1a0a33');
+
+  // 四周压暗的暗角，增加画面纵深与高级感
+  const cx = canvas.width / 2, cy = canvas.height / 2;
+  const r = Math.hypot(cx, cy);
+  vignetteGradient = ctx.createRadialGradient(cx, cy, r * 0.45, cx, cy, r);
+  vignetteGradient.addColorStop(0, 'rgba(0,0,0,0)');
+  vignetteGradient.addColorStop(1, 'rgba(0,0,0,0.55)');
+}
+
+function buildStars() {
+  starLayers.length = 0;
+  CONFIG.fx.starCount.forEach((count, layer) => {
+    const stars = [];
+    for (let i = 0; i < count; i++) {
+      stars.push({
+        x: rand(0, STAR_TILE),
+        y: rand(0, STAR_TILE),
+        size: layer === 0 ? rand(0.5, 1.3) : rand(1, 2.2),
+        phase: rand(0, Math.PI * 2),     // 闪烁相位
+        speed: rand(1.5, 3.5),           // 闪烁速度
+      });
+    }
+    starLayers.push(stars);
+  });
+}
+
+/** 视差星空：远层移动慢、近层移动快，star 按瓦片取模平铺全屏 */
+function drawStars(camX, camY) {
+  const time = state.elapsed;
+  starLayers.forEach((stars, layer) => {
+    const par = CONFIG.fx.starParallax[layer];
+    ctx.fillStyle = layer === 0 ? 'rgba(160,180,255,1)' : 'rgba(220,235,255,1)';
+    for (const s of stars) {
+      // 世界 -> 屏幕（带视差），再对瓦片取模映射进屏幕范围
+      let sx = (s.x - camX * par) % STAR_TILE;
+      let sy = (s.y - camY * par) % STAR_TILE;
+      if (sx < 0) sx += STAR_TILE;
+      if (sy < 0) sy += STAR_TILE;
+      // 瓦片可能比屏幕小/大，平铺覆盖整个画布
+      const twinkle = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * s.speed + s.phase));
+      ctx.globalAlpha = twinkle * (layer === 0 ? 0.5 : 0.8);
+      for (let ox = sx - STAR_TILE; ox < canvas.width; ox += STAR_TILE) {
+        for (let oy = sy - STAR_TILE; oy < canvas.height; oy += STAR_TILE) {
+          if (ox > -4 && oy > -4) ctx.fillRect(ox, oy, s.size, s.size);
+        }
+      }
+    }
+  });
+  ctx.globalAlpha = 1;
+}
+
+/** 缓慢流动的霓虹网格：随时间漂移 + 亮度呼吸，每隔几条出一根品红强调线 */
+function drawGrid(camX, camY) {
+  const grid = CONFIG.fx.gridSize;
+  const drift = state.elapsed * CONFIG.fx.gridDrift; // 网格自身缓慢流动
+  const pulse = 0.5 + 0.5 * Math.sin(state.elapsed * 0.8); // 呼吸
+  const baseAlpha = 0.05 + 0.03 * pulse;
+
+  const offX = ((camX + drift) % grid + grid) % grid;
+  const offY = ((camY + drift) % grid + grid) % grid;
+  // 用世界坐标推算线的索引，保证"第几条"在滚动时稳定不跳变
+  const firstIx = Math.floor((camX + drift) / grid);
+  const firstIy = Math.floor((camY + drift) / grid);
+
+  ctx.lineWidth = 1;
+  let i = firstIx;
+  for (let x = -offX; x < canvas.width; x += grid, i++) {
+    const accent = ((i % 5) + 5) % 5 === 0; // 每 5 条一根品红强调线
+    ctx.strokeStyle = accent
+      ? `rgba(255,45,120,${baseAlpha * 2.2})`
+      : `rgba(0,240,255,${baseAlpha})`;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, canvas.height);
+    ctx.stroke();
+  }
+  i = firstIy;
+  for (let y = -offY; y < canvas.height; y += grid, i++) {
+    const accent = ((i % 5) + 5) % 5 === 0;
+    ctx.strokeStyle = accent
+      ? `rgba(255,45,120,${baseAlpha * 2.2})`
+      : `rgba(0,240,255,${baseAlpha})`;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+    ctx.stroke();
+  }
+}
+
+/** 粒子绘制：统一 'lighter' 叠加混合，自带发光感且开销极低 */
+function drawParticles(camX, camY) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of state.particles) {
+    const t = p.life / p.maxLife;          // 1 -> 0
+    const alpha = ease.outQuad(t);         // 平滑淡出
+    const sx = p.x - camX, sy = p.y - camY;
+    if (p.type === 'ring') {
+      ctx.globalAlpha = alpha * 0.9;
+      ctx.lineWidth = 2.5 * t + 0.5;
+      ctx.strokeStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(sx, sy, p.size, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(sx, sy, p.size * (0.4 + 0.6 * t), 0, Math.PI * 2); // 渐渐缩小
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+/** 子弹发光尾迹：沿历史点画渐细渐淡的线段 */
+function drawBulletTrails(camX, camY) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (const b of state.bullets) {
+    const n = b.trail.length;
+    for (let i = 1; i < n; i++) {
+      const t = i / n; // 越靠近弹头越亮越粗
+      ctx.globalAlpha = t * 0.5;
+      ctx.lineWidth = t * 4;
+      ctx.strokeStyle = CONFIG.bullet.color;
+      ctx.beginPath();
+      ctx.moveTo(b.trail[i - 1].x - camX, b.trail[i - 1].y - camY);
+      ctx.lineTo(b.trail[i].x - camX, b.trail[i].y - camY);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 
 function render() {
   const p = state.player;
-  const camX = p.x - canvas.width / 2;  // 相机左上角的世界坐标
-  const camY = p.y - canvas.height / 2;
 
-  // 背景
-  ctx.fillStyle = '#181820';
+  /* --- 屏幕震动偏移：随剩余时间平方衰减 --- */
+  let shakeX = 0, shakeY = 0;
+  if (state.shakeTime > 0) {
+    const k = state.shakeTime / CONFIG.fx.shakeDuration;
+    const amp = state.shakePower * k * k;
+    shakeX = rand(-amp, amp);
+    shakeY = rand(-amp, amp);
+  }
+
+  // 相机左上角的世界坐标（含震动）
+  const camX = p.x - canvas.width / 2 + shakeX;
+  const camY = p.y - canvas.height / 2 + shakeY;
+
+  /* --- 背景 --- */
+  ctx.fillStyle = bgGradient;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  // 地面网格（提供移动参照物，让"画面在动"有体感）
+  drawStars(camX, camY);
   drawGrid(camX, camY);
 
-  // 子弹
-  ctx.fillStyle = CONFIG.bullet.color;
+  /* --- 粒子（拖尾在实体下层） + 子弹尾迹 --- */
+  drawBulletTrails(camX, camY);
+  drawParticles(camX, camY);
+
+  /* --- 子弹 --- */
   for (const b of state.bullets) {
-    ctx.beginPath();
-    ctx.arc(b.x - camX, b.y - camY, b.radius, 0, Math.PI * 2);
-    ctx.fill();
+    drawSprite(SPRITES.bullet, b.x - camX, b.y - camY);
   }
 
-  // 怪物（红色方块）
-  ctx.fillStyle = CONFIG.enemy.color;
+  /* --- 怪物（出生时回弹缩放 + 淡入，并缓慢自旋） --- */
+  const spawnEase = CONFIG.fx.spawnEase;
   for (const e of state.enemies) {
-    ctx.fillRect(e.x - camX - e.size / 2, e.y - camY - e.size / 2, e.size, e.size);
+    const t = Math.min(e.age / spawnEase, 1);
+    const scale = ease.outBack(t);
+    const alpha = ease.outQuad(t);
+    drawSprite(SPRITES.enemy, e.x - camX, e.y - camY, scale, alpha, e.rotation);
   }
 
-  // 玩家（受击无敌期间闪烁）
+  /* --- 玩家（受击无敌期间白色闪烁） --- */
   const blinking = p.hitTimer > 0 && Math.floor(p.hitTimer * 10) % 2 === 0;
-  ctx.fillStyle = blinking ? '#fff' : CONFIG.player.color;
-  ctx.beginPath();
-  ctx.arc(canvas.width / 2, canvas.height / 2, p.radius, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#fff';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-}
+  const px = p.x - camX, py = p.y - camY;
+  // 呼吸光晕：轻微的缩放脉动让角色"活"起来
+  const breath = 1 + 0.04 * Math.sin(state.elapsed * 4);
+  drawSprite(blinking ? SPRITES.playerHit : SPRITES.player, px, py, breath);
 
-/** 画无限延伸的地面网格 */
-function drawGrid(camX, camY) {
-  const grid = 80; // 网格间距
-  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  // 第一条可见网格线的屏幕位置 = 负的相机偏移对网格取模
-  for (let x = -(camX % grid); x < canvas.width; x += grid) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, canvas.height);
+  /* --- 暗角 --- */
+  ctx.fillStyle = vignetteGradient;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  /* --- 受击红色边缘闪光 --- */
+  if (state.hurtFlash > 0) {
+    const k = ease.outQuad(state.hurtFlash / CONFIG.fx.hurtFlash);
+    const cx = canvas.width / 2, cy = canvas.height / 2;
+    const r = Math.hypot(cx, cy);
+    const g = ctx.createRadialGradient(cx, cy, r * 0.35, cx, cy, r);
+    g.addColorStop(0, 'rgba(255,30,60,0)');
+    g.addColorStop(1, `rgba(255,30,60,${0.45 * k})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
-  for (let y = -(camY % grid); y < canvas.height; y += grid) {
-    ctx.moveTo(0, y);
-    ctx.lineTo(canvas.width, y);
-  }
-  ctx.stroke();
 }
 
 /* ---------------------------------------------------------------------
- * 9. 主循环
+ * 11. 主循环
  * ------------------------------------------------------------------- */
 
 let lastTime = performance.now();
@@ -533,11 +1049,14 @@ function loop(now) {
 function resizeCanvas() {
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
+  buildBackground(); // 渐变依赖画布尺寸，resize 后重建
 }
 window.addEventListener('resize', resizeCanvas);
 
 /* --- 启动 --- */
 resizeCanvas();
+bakeAllSprites();
+buildStars();
 resetGame();
 requestAnimationFrame(loop);
 </script>
